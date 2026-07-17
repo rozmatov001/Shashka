@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Shashka o'yini</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div>
+        <h1>Shashka (Dama)</h1>
+        <p>Ikki kishilik strategik o'yin. Qora qora kataklar ustida o'ynaladi.</p>
+      </div>
+      <button id="resetButton" class="btn">Yangi o'yin</button>
+    </header>
+
+    <main class="layout">
+      <section class="board-panel">
+        <div class="board-panel__top">
+          <div class="panel-pill">
+            <div class="panel-pill__header">
+              <span id="activePlayerChip" class="player-chip black active"></span>
+              <span class="panel-pill__title">Navbat</span>
+            </div>
+            <div class="panel-pill__body">
+              <p id="statusText" class="panel-value">Yuklanmoqda...</p>
+              <p class="panel-note">Sahifa yangilansa ham o'yin avtomatik saqlanadi.</p>
+            </div>
+          </div>
+
+          <div class="panel-pill panel-pill--outline">
+            <div class="panel-pill__header">
+              <span class="panel-pill__title">Texnologiya</span>
+            </div>
+            <div class="panel-pill__body">
+              <p class="panel-value">HTML • CSS • JavaScript</p>
+              <p class="panel-note">Zamonaviy ishlash uchun ishlab chiqilgan.</p>
+            </div>
+          </div>
+        </div>
+
+        <div id="board" class="board"></div>
+      </section>
+
+      <aside class="info-panel">
+        <div class="status-card">
+          <h2>O'yinchi statistikasi</h2>
+          <div class="count-grid">
+            <div class="count-item">
+              <span class="player-dot black"></span>
+              <div>
+                <strong id="blackCount">12</strong>
+                <span>Qora tosh</span>
+              </div>
+            </div>
+            <div class="count-item">
+              <span class="player-dot white"></span>
+              <div>
+                <strong id="whiteCount">12</strong>
+                <span>Oq tosh</span>
+              </div>
+            </div>
+          </div>
+          <p id="lastMoveText" class="move-note">Hozircha yurish yo‘q.</p>
+        </div>
+
+        <div class="status-card">
+          <h2>Taymer</h2>
+          <p id="timerText" class="timer-value">30:00</p>
+          <p class="hint">30 daqiqadan keyin ko'p tosh egasi g'olib bo'ladi.</p>
+        </div>
+
+        <div class="status-card">
+          <h2>Qoidalar</h2>
+          <ul>
+            <li>Faqat qora kataklarda yurish.</li>
+            <li>Agar olingan imkon bo'lsa, majburiy.</li>
+            <li>Ketma-ket olingan o‘lishlarni davom ettirish mumkin.</li>
+            <li>Dama oxirgi qatorga yetganda paydo bo‘ladi.</li>
+            <li>Qora o‘yinchi birinchi yuradi.</li>
+          </ul>
+          <p class="hint">Yurishdan oldin raqib javobini hisoblashga harakat qiling.</p>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>
