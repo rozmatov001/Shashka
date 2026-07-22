@@ -7,16 +7,104 @@ const activePlayerChip = document.getElementById('activePlayerChip');
 const blackCountText = document.getElementById('blackCount');
 const whiteCountText = document.getElementById('whiteCount');
 const lastMoveText = document.getElementById('lastMoveText');
+const gameOverModal = document.getElementById('gameOverModal');
+const gameOverMessage = document.getElementById('gameOverMessage');
+const playAgainButton = document.getElementById('playAgainButton');
 
 const directions = {
   black: [ [-1, -1], [-1, 1] ],
   white: [ [1, -1], [1, 1] ],
 };
+const diagonalDirections = [ [-1, -1], [-1, 1], [1, -1], [1, 1] ];
+
+const AI_PLAYER = 'white';
 
 let state = null;
 let selected = null;
 let possibleMoves = [];
 let timerInterval = null;
+let statusHint = '';
+
+function getCaptureHint(moves) {
+  const maxCaptures = moves.reduce((max, move) => Math.max(max, move.captures?.length || 0), 0);
+  if (maxCaptures > 1) {
+    return `${maxCaptures} ta ketma-ket yeyish mumkin`;
+  }
+  if (maxCaptures === 1) {
+    return 'Olish majburiy';
+  }
+  return '';
+}
+
+function formatLastMove(moveText, captureCoords) {
+  if (Array.isArray(captureCoords) && captureCoords.length > 1) {
+    return `${moveText} (${captureCoords.length} ta o‘lish)`;
+  }
+  return moveText;
+}
+
+function isAIPlayer(player) {
+  return player === AI_PLAYER;
+}
+
+function getAllLegalMoves(board, player) {
+  return getLegalMovesForPlayer(board, player).flatMap(({ from, moves }) =>
+    moves.map(move => ({ from, to: { row: move.row, col: move.col }, captures: move.captures }))
+  );
+}
+
+function evaluateBoardForAI(board) {
+  const counts = getPieceCount(board);
+  return counts[AI_PLAYER] - counts[getOpposite(AI_PLAYER)];
+}
+
+function chooseAIMove(board, player) {
+  const allMoves = getAllLegalMoves(board, player);
+  if (allMoves.length === 0) return null;
+
+  const scored = allMoves.map(move => {
+    const captureCount = Array.isArray(move.captures) ? move.captures.length : 0;
+    const piece = board[move.from.row][move.from.col];
+    const promotion = !piece.king && shouldPromote(piece.player, move.to.row);
+    let score = captureCount * 120 + (promotion ? 80 : 0) + (piece.king ? 15 : 0);
+
+    const candidateBoard = cloneBoard(board);
+    candidateBoard[move.from.row][move.from.col] = null;
+    candidateBoard[move.to.row][move.to.col] = { ...piece, king: shouldPromote(piece.player, move.to.row) || piece.king };
+    if (move.captures) {
+      move.captures.forEach(coord => {
+        candidateBoard[coord.row][coord.col] = null;
+      });
+    }
+    score += evaluateBoardForAI(candidateBoard);
+    return { move, score };
+  });
+
+  const bestScore = Math.max(...scored.map(entry => entry.score));
+  const bestMoves = scored.filter(entry => entry.score === bestScore).map(entry => entry.move);
+  return bestMoves[Math.floor(Math.random() * bestMoves.length)];
+}
+
+function performAIMove() {
+  if (state.finished || !isAIPlayer(state.turn)) return;
+  const move = chooseAIMove(state.board, state.turn);
+  if (!move) {
+    evaluateGameEnd();
+    updateStatus();
+    saveState();
+    return;
+  }
+
+  movePiece(move.from, move.to, move.captures || null);
+  state.turn = getOpposite(state.turn);
+  selected = null;
+  possibleMoves = [];
+  evaluateGameEnd();
+  renderBoard();
+  updateStatus();
+  renderStats();
+  saveState();
+}
 
 function createInitialBoard() {
   const board = Array.from({ length: 8 }, () => Array(8).fill(null));
@@ -77,11 +165,30 @@ function cloneBoard(board) {
   return board.map(row => row.map(cell => cell ? { ...cell } : null));
 }
 
+function getKingMoves(board, row, col, player) {
+  const moves = [];
+  for (const [dr, dc] of diagonalDirections) {
+    let step = 1;
+    while (true) {
+      const nextRow = row + dr * step;
+      const nextCol = col + dc * step;
+      if (!insideBoard(nextRow, nextCol) || board[nextRow][nextCol]) break;
+      moves.push({ row: nextRow, col: nextCol, captures: null });
+      step += 1;
+    }
+  }
+  return moves;
+}
+
 function getAvailableMoves(board, row, col) {
   const piece = board[row][col];
   if (!piece) return [];
+  if (piece.king) {
+    return getKingMoves(board, row, col, piece.player);
+  }
   const moves = [];
-  const dirs = piece.king ? [ ...directions.black, ...directions.white ] : directions[piece.player];
+  const dirs = directions[piece.player];
+  const captureDirs = diagonalDirections;
 
   for (const [dr, dc] of dirs) {
     const nextRow = row + dr;
@@ -89,8 +196,14 @@ function getAvailableMoves(board, row, col) {
     if (insideBoard(nextRow, nextCol) && !board[nextRow][nextCol]) {
       moves.push({ row: nextRow, col: nextCol, capture: null });
     }
+  }
+
+  for (const [dr, dc] of captureDirs) {
+    const nextRow = row + dr;
+    const nextCol = col + dc;
     const landRow = row + dr * 2;
     const landCol = col + dc * 2;
+
     if (
       insideBoard(landRow, landCol) &&
       !board[landRow][landCol] &&
@@ -105,37 +218,75 @@ function getAvailableMoves(board, row, col) {
 }
 
 function findCapturePaths(board, row, col, piece, visited = []) {
-  const dirs = piece.king ? [ ...directions.black, ...directions.white ] : directions[piece.player];
-  let results = [];
+  const paths = [];
+  const dirs = diagonalDirections;
 
   for (const [dr, dc] of dirs) {
-    const midRow = row + dr;
-    const midCol = col + dc;
-    const landRow = row + dr * 2;
-    const landCol = col + dc * 2;
-
-    if (!insideBoard(landRow, landCol)) continue;
-    if (board[landRow][landCol]) continue;
-    const midPiece = board[midRow] && board[midRow][midCol];
-    if (!midPiece || midPiece.player !== getOpposite(piece.player)) continue;
-
-    const boardAfter = cloneBoard(board);
-    boardAfter[row][col] = null;
-    boardAfter[midRow][midCol] = null;
-    boardAfter[landRow][landCol] = { ...piece };
-    const promoted = shouldPromote(piece.player, landRow) || piece.king;
-    boardAfter[landRow][landCol].king = promoted;
-
-    const more = findCapturePaths(boardAfter, landRow, landCol, boardAfter[landRow][landCol], [ ...visited, `${midRow},${midCol}` ]);
-    if (more.length === 0) {
-      results.push({ row: landRow, col: landCol, captures: [ { row: midRow, col: midCol } ] });
+    if (piece.king) {
+      let step = 1;
+      let enemyFound = null;
+      while (true) {
+        const midRow = row + dr * step;
+        const midCol = col + dc * step;
+        if (!insideBoard(midRow, midCol)) break;
+        const midPiece = board[midRow][midCol];
+        if (!enemyFound) {
+          if (!midPiece) {
+            step += 1;
+            continue;
+          }
+          if (midPiece.player === piece.player) break;
+          if (visited.includes(`${midRow},${midCol}`)) break;
+          enemyFound = { row: midRow, col: midCol };
+          step += 1;
+          continue;
+        }
+        if (midPiece) break;
+        const landRow = midRow;
+        const landCol = midCol;
+        const boardAfter = cloneBoard(board);
+        boardAfter[row][col] = null;
+        boardAfter[enemyFound.row][enemyFound.col] = null;
+        boardAfter[landRow][landCol] = { ...piece, king: true };
+        const more = findCapturePaths(boardAfter, landRow, landCol, boardAfter[landRow][landCol], [ ...visited, `${enemyFound.row},${enemyFound.col}` ]);
+        if (more.length === 0) {
+          paths.push({ row: landRow, col: landCol, captures: [ enemyFound ] });
+        } else {
+          for (const path of more) {
+            paths.push({ row: landRow, col: landCol, captures: [ enemyFound ].concat(path.captures) });
+          }
+        }
+        step += 1;
+      }
     } else {
-      for (const path of more) {
-        results.push({ row: landRow, col: landCol, captures: [ { row: midRow, col: midCol } ].concat(path.captures) });
+      const midRow = row + dr;
+      const midCol = col + dc;
+      const landRow = row + dr * 2;
+      const landCol = col + dc * 2;
+
+      if (!insideBoard(landRow, landCol)) continue;
+      if (board[landRow][landCol]) continue;
+      const midPiece = board[midRow] && board[midRow][midCol];
+      if (!midPiece || midPiece.player !== getOpposite(piece.player)) continue;
+
+      const boardAfter = cloneBoard(board);
+      boardAfter[row][col] = null;
+      boardAfter[midRow][midCol] = null;
+      boardAfter[landRow][landCol] = { ...piece };
+      const promoted = shouldPromote(piece.player, landRow) || piece.king;
+      boardAfter[landRow][landCol].king = promoted;
+
+      const more = findCapturePaths(boardAfter, landRow, landCol, boardAfter[landRow][landCol], [ ...visited, `${midRow},${midCol}` ]);
+      if (more.length === 0) {
+        paths.push({ row: landRow, col: landCol, captures: [ { row: midRow, col: midCol } ] });
+      } else {
+        for (const path of more) {
+          paths.push({ row: landRow, col: landCol, captures: [ { row: midRow, col: midCol } ].concat(path.captures) });
+        }
       }
     }
   }
-  return results;
+  return paths;
 }
 
 function findAllCaptureMoves(board, player) {
@@ -193,7 +344,15 @@ function renderBoard() {
         square.classList.add('highlight');
         if (matchMove.captures && matchMove.captures.length > 0) {
           square.classList.add('capture');
+          if (matchMove.captures.length > 1) {
+            square.classList.add('capture-multi');
+          }
         }
+      }
+
+      const captureSquares = selected ? possibleMoves.flatMap(move => move.captures || []).map(coord => `${coord.row},${coord.col}`) : [];
+      if (captureSquares.includes(`${row},${col}`)) {
+        square.classList.add('capture-route');
       }
 
       const cell = state.board[row][col];
@@ -203,7 +362,7 @@ function renderBoard() {
         if (cell.king) {
           const badge = document.createElement('div');
           badge.className = 'king-badge';
-          badge.textContent = 'D';
+          badge.textContent = '♕';
           piece.appendChild(badge);
         }
         square.appendChild(piece);
@@ -219,7 +378,7 @@ function updateStatus() {
     activePlayerChip.className = 'player-chip';
     return;
   }
-  statusText.textContent = `${getPlayerName(state.turn)} yuradi`;
+  statusText.textContent = `${getPlayerName(state.turn)} yuradi${statusHint ? ` — ${statusHint}` : ''}`;
   activePlayerChip.className = `player-chip ${state.turn} active`;
 }
 
@@ -254,15 +413,18 @@ function evaluateGameEnd() {
   const counts = getPieceCount(state.board);
   if (counts.black === 0) {
     state.finished = 'Oq g‘olib bo‘ldi!';
+    showGameOverModal(state.finished);
     return;
   }
   if (counts.white === 0) {
     state.finished = 'Qora g‘olib bo‘ldi!';
+    showGameOverModal(state.finished);
     return;
   }
   const legal = getLegalMovesForPlayer(state.board, state.turn);
   if (legal.length === 0) {
     state.finished = `${state.turn === 'black' ? 'Qora' : 'Oq'} yurish qila olmaydi. ${state.turn === 'black' ? 'Oq' : 'Qora'} g‘olib!`;
+    showGameOverModal(state.finished);
     return;
   }
 }
@@ -285,14 +447,17 @@ function updateTimer() {
     }
     clearInterval(timerInterval);
     updateStatus();
+    showGameOverModal(state.finished);
     saveState();
   }
 }
 
 function resetGame() {
+  hideGameOverModal();
+  statusHint = '';
   state = {
     board: createInitialBoard(),
-    turn: 'black',
+    turn: 'white',
     startTime: Date.now(),
     finished: null,
     lastMove: null,
@@ -306,6 +471,9 @@ function resetGame() {
   updateTimer();
   if (timerInterval) clearInterval(timerInterval);
   timerInterval = setInterval(updateTimer, 1000);
+  if (!state.finished && isAIPlayer(state.turn)) {
+    setTimeout(performAIMove, 350);
+  }
 }
 
 function movePiece(from, to, captureCoords) {
@@ -326,7 +494,10 @@ function movePiece(from, to, captureCoords) {
     }
   }
   state.board = board;
-  state.lastMove = `${getPlayerName(piece.player)}: ${formatSquare(from.row, from.col)} → ${formatSquare(to.row, to.col)}`;
+  state.lastMove = formatLastMove(
+    `${getPlayerName(piece.player)}: ${formatSquare(from.row, from.col)} → ${formatSquare(to.row, to.col)}`,
+    captureCoords
+  );
 }
 
 function onSquareClick(event) {
@@ -334,6 +505,10 @@ function onSquareClick(event) {
   const row = Number(event.currentTarget.dataset.row);
   const col = Number(event.currentTarget.dataset.col);
   const clickedPiece = state.board[row][col];
+
+  if (isAIPlayer(state.turn)) {
+    return;
+  }
 
   if (selected) {
     const move = possibleMoves.find(m => m.row === row && m.col === col);
@@ -348,6 +523,7 @@ function onSquareClick(event) {
       if (nextCaptures.length > 0 && move.captures && move.captures.length > 0) {
         possibleMoves = nextCaptures.map(path => ({ row: path.row, col: path.col, captures: path.captures }));
         selected = { row, col };
+        statusHint = getCaptureHint(possibleMoves) || 'Yana olishingiz mumkin';
         renderBoard();
         updateStatus();
         renderStats();
@@ -357,16 +533,22 @@ function onSquareClick(event) {
       state.turn = getOpposite(state.turn);
       selected = null;
       possibleMoves = [];
+      statusHint = '';
       evaluateGameEnd();
       renderBoard();
       updateStatus();
       renderStats();
       saveState();
+      if (!state.finished && isAIPlayer(state.turn)) {
+        setTimeout(performAIMove, 350);
+      }
       return;
     }
     selected = null;
     possibleMoves = [];
+    statusHint = '';
     renderBoard();
+    updateStatus();
     return;
   }
 
@@ -375,7 +557,9 @@ function onSquareClick(event) {
     if (legal.length === 0) return;
     selected = { row, col };
     possibleMoves = legal;
+    statusHint = getCaptureHint(legal);
     renderBoard();
+    updateStatus();
   }
 }
 
@@ -385,6 +569,21 @@ resetButton.addEventListener('click', () => {
   }
 });
 
+playAgainButton.addEventListener('click', () => {
+  resetGame();
+});
+
+function showGameOverModal(message) {
+  if (!gameOverModal) return;
+  gameOverMessage.textContent = message;
+  gameOverModal.classList.add('modal--visible');
+}
+
+function hideGameOverModal() {
+  if (!gameOverModal) return;
+  gameOverModal.classList.remove('modal--visible');
+}
+
 function initializeGame() {
   const loaded = loadState();
   if (loaded) {
@@ -392,7 +591,7 @@ function initializeGame() {
   } else {
     state = {
       board: createInitialBoard(),
-      turn: 'black',
+      turn: 'white',
       startTime: Date.now(),
       finished: null,
       lastMove: null,
@@ -401,12 +600,21 @@ function initializeGame() {
   }
   selected = null;
   possibleMoves = [];
+  statusHint = '';
   renderBoard();
   updateStatus();
   renderStats();
+  if (state.finished) {
+    showGameOverModal(state.finished);
+  } else {
+    hideGameOverModal();
+  }
   updateTimer();
   if (timerInterval) clearInterval(timerInterval);
   timerInterval = setInterval(updateTimer, 1000);
+  if (!state.finished && isAIPlayer(state.turn)) {
+    setTimeout(performAIMove, 350);
+  }
 }
 
 initializeGame();

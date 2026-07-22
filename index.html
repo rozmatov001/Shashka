@@ -39,6 +39,16 @@
               <p class="panel-note">Zamonaviy ishlash uchun ishlab chiqilgan.</p>
             </div>
           </div>
+
+          <div class="panel-pill panel-pill--outline">
+            <div class="panel-pill__header">
+              <span class="panel-pill__title">O'yin rejimi</span>
+            </div>
+            <div class="panel-pill__body">
+              <p class="panel-value">Siz vs AI</p>
+              <p class="panel-note">Qora siz, oq - AI.</p>
+            </div>
+          </div>
         </div>
 
         <div id="board" class="board"></div>
@@ -79,12 +89,21 @@
             <li>Agar olingan imkon bo'lsa, majburiy.</li>
             <li>Ketma-ket olingan o‘lishlarni davom ettirish mumkin.</li>
             <li>Dama oxirgi qatorga yetganda paydo bo‘ladi.</li>
-            <li>Qora o‘yinchi birinchi yuradi.</li>
+            <li>Oq o‘yinchi birinchi yuradi.</li>
           </ul>
           <p class="hint">Yurishdan oldin raqib javobini hisoblashga harakat qiling.</p>
         </div>
       </aside>
     </main>
+  </div>
+
+  <div id="gameOverModal" class="modal" aria-hidden="true">
+    <div class="modal__content">
+      <div class="modal__icon">🏆</div>
+      <h2>Oʻyin tugadi</h2>
+      <p id="gameOverMessage">Gʻolib aniqlanmoqda...</p>
+      <button id="playAgainButton" class="btn btn--wide">Qaytadan o‘ynash</button>
+    </div>
   </div>
 
   <script src="script.js"></script>
